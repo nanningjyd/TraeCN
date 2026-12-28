@@ -4,7 +4,10 @@
  * 检查 Botkeep「Free 24/7」机位是否有货，输出状态 JSON。
  *
  * 用法: node scripts/botkeep-stock.mjs [上一个状态文件] [输出文件]
- * 环境变量: BOTKEEP_COOKIE = __Host-botkeep_user 的值（或完整 Cookie 串）
+ *
+ * 环境变量（二选一或同时提供）:
+ *   BOTKEEP_COOKIE   = __Host-botkeep_user 的值（或完整 Cookie 串）
+ *   BOTKEEP_EMAIL / BOTKEEP_PASSWORD = 账号密码（Cookie 缺失或 401 时自动登录换新）
  *
  * 依赖: Node 18+ (内置 fetch)，无第三方依赖。
  */
@@ -20,6 +23,8 @@ const prevPath = process.argv[2] || "";
 const outPath = process.argv[3] || "botkeep-status.json";
 
 const TZ = "Asia/Shanghai";
+const UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 function fmtLocal(date) {
   try {
@@ -58,27 +63,85 @@ function normalizeCookie(raw) {
   return `__Host-botkeep_user=${v}`;
 }
 
-async function check(cookie) {
-  if (!cookie) {
-    return { ok: false, cookieValid: false, error: "未配置 BOTKEEP_COOKIE 密钥" };
+function collectCookies(resp) {
+  const out = [];
+  const h = resp.headers;
+  if (typeof h.getSetCookie === "function") {
+    out.push(...h.getSetCookie());
+  } else {
+    const single = h.get("set-cookie");
+    if (single) out.push(single);
   }
-  const url = `${API}/api/v1/panel/creation-availability?${QUERY}`;
+  return out.map((c) => c.split(";")[0].trim()).filter((c) => c.includes("="));
+}
+
+async function login(email, password) {
+  if (!email || !password) return "";
   let resp;
   try {
-    resp = await fetch(url, {
+    resp = await fetch(`${API}/api/v1/auth/login`, {
+      method: "POST",
       headers: {
-        cookie,
+        "content-type": "application/json",
         origin: "https://botkeep.cloud",
         referer: "https://botkeep.cloud/app/create",
         accept: "application/json",
-        "user-agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "user-agent": UA,
       },
+      body: JSON.stringify({ email, password }),
     });
-  } catch (e) {
-    return { ok: false, cookieValid: null, error: `网络异常: ${e?.message || e}` };
+  } catch {
+    return "";
+  }
+  if (!resp.ok) return "";
+  const cookies = collectCookies(resp);
+  const userCookie = cookies.find((c) => c.startsWith("__Host-botkeep_user="));
+  return userCookie || cookies.join("; ");
+}
+
+function probe(cookie) {
+  const url = `${API}/api/v1/panel/creation-availability?${QUERY}`;
+  return fetch(url, {
+    headers: {
+      cookie,
+      origin: "https://botkeep.cloud",
+      referer: "https://botkeep.cloud/app/create",
+      accept: "application/json",
+      "user-agent": UA,
+    },
+  });
+}
+
+async function check(cookie, email, password) {
+  if (!cookie && !(email && password)) {
+    return { ok: false, cookieValid: false, error: "未配置 BOTKEEP_COOKIE 或 BOTKEEP_EMAIL/BOTKEEP_PASSWORD" };
   }
 
+  let resp = null;
+  if (cookie) {
+    try {
+      resp = await probe(cookie);
+    } catch (e) {
+      return { ok: false, cookieValid: null, error: `网络异常: ${e?.message || e}` };
+    }
+  }
+
+  // Cookie 缺失或失效 → 用邮箱密码自动登录换新
+  if ((!resp || resp.status === 401) && email && password) {
+    const fresh = await login(email, password);
+    if (!fresh) {
+      return { ok: false, cookieValid: false, error: "Cookie 失效，且邮箱密码登录失败" };
+    }
+    try {
+      resp = await probe(fresh);
+    } catch (e) {
+      return { ok: false, cookieValid: null, error: `网络异常: ${e?.message || e}` };
+    }
+  }
+
+  if (!resp) {
+    return { ok: false, cookieValid: false, error: "无可用 Cookie" };
+  }
   if (resp.status === 401) {
     return { ok: false, cookieValid: false, error: "Cookie 已失效 (401)，请重新从浏览器复制并更新 Secret" };
   }
@@ -112,7 +175,9 @@ function main() {
     const prev = readPrev(prevPath);
     const now = new Date();
     const cookie = normalizeCookie(process.env.BOTKEEP_COOKIE);
-    const r = await check(cookie);
+    const email = (process.env.BOTKEEP_EMAIL || "").trim();
+    const password = (process.env.BOTKEEP_PASSWORD || "").trim();
+    const r = await check(cookie, email, password);
 
     const prevAvail = typeof prev.available === "boolean" ? prev.available : null;
     const prevSince = prev.since || null;
