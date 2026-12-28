@@ -1,0 +1,58 @@
+name: Botkeep Free 24/7 库存监控
+
+on:
+  schedule:
+    # 每 5 分钟检查一次（GitHub Actions 最小间隔，高峰期可能有几分钟延迟）
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: botkeep-stock
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 读取上一次状态
+        run: |
+          git fetch origin botkeep-status --depth=1 2>/dev/null || true
+          if git show FETCH_HEAD:botkeep-status.json > /tmp/prev.json 2>/dev/null; then
+            echo "已读取上次状态"
+          else
+            echo "{}" > /tmp/prev.json
+          fi
+
+      - name: 检查 Free 24/7 机位
+        env:
+          BOTKEEP_COOKIE: ${{ secrets.BOTKEEP_COOKIE }}
+          BOTKEEP_EMAIL: ${{ secrets.BOTKEEP_EMAIL }}
+          BOTKEEP_PASSWORD: ${{ secrets.BOTKEEP_PASSWORD }}
+        run: node scripts/botkeep-stock.mjs /tmp/prev.json botkeep-status.json
+
+      - name: 推送状态到 botkeep-status 分支
+        run: |
+          set -e
+          mkdir -p /tmp/status
+          cp botkeep-status.json /tmp/status/
+          cd /tmp/status
+          git init -q -b botkeep-status
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add botkeep-status.json
+          git commit -q -m "status: $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/botkeep-status
