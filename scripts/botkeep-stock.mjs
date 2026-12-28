@@ -183,10 +183,14 @@ function main() {
     const prevSince = prev.since || null;
     const prevLastAvailableAt = prev.lastAvailableAt || null;
     let history = Array.isArray(prev.history) ? prev.history.slice(-19) : [];
+    const firstCheckedAt = prev.firstCheckedAt || now.toISOString();
 
     const out = {
       updatedAt: now.toISOString(),
       updatedAtLocal: fmtLocal(now),
+      checkCount: (Number(prev.checkCount) || 0) + 1,
+      firstCheckedAt,
+      firstCheckedAtLocal: fmtLocal(new Date(firstCheckedAt)),
       available: false,
       status: "unknown",
       message: "",
