@@ -1,0 +1,34 @@
+{
+  "updatedAt": "2026-12-28T13:59:26.131Z",
+  "updatedAtLocal": "2026-12-28 21:59:26",
+  "checkCount": 1,
+  "firstCheckedAt": "2026-12-28T13:59:26.131Z",
+  "firstCheckedAtLocal": "2026-12-28 21:59:26",
+  "available": false,
+  "status": "out_of_stock",
+  "message": "Select fewer resources: this configuration is not available right now.",
+  "since": "2026-12-28T13:26:12.472Z",
+  "sinceLocal": "2026-12-28 21:26:12",
+  "durationMinutes": 33,
+  "cookieValid": true,
+  "error": null,
+  "lastAvailableAt": null,
+  "params": {
+    "runtime": "nodejs",
+    "runtimeVersion": "22",
+    "memoryLimitMb": 512,
+    "cpuLimitPercent": 50,
+    "storageLimitMb": 1024
+  },
+  "history": [
+    {
+      "at": "2026-12-28T13:26:12.472Z",
+      "atLocal": "2026-12-28 21:26:12",
+      "available": false,
+      "message": "Select fewer resources: this configuration is not available right now."
+    }
+  ],
+  "checkedAt": 1798466366,
+  "recheckAfterSeconds": 20,
+  "consecutiveErrors": 0
+}
